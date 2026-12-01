@@ -1,12 +1,24 @@
-"# Audio files - do not commit" 
-"*.wav" 
-"*.mp3" 
-"backend/audio_responses/" 
-"backend/test_*.wav" 
-"backend/ai_*.wav" 
-venv/ 
-audio_responses/   
-*.wav 
-*.mp3 
+# Secrets
 .env
-mha_db.sqlite3 
+
+# Virtualenvs
+venv/
+.venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Generated audio
+static/
+audio_responses/
+*.wav
+*.mp3
+
+# SQLite database
+data/
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+logs/

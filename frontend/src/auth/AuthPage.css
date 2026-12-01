@@ -1,0 +1,126 @@
+/* =============================================================================
+   Sign in / sign up. Centred, single column, same atmosphere as the app.
+   ========================================================================== */
+
+.auth {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-4);
+}
+
+.auth-panel {
+  width: min(420px, 100%);
+  background: var(--panel);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-raised);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.auth-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+}
+
+.auth-head h1 {
+  font-size: 1.625rem;
+  font-weight: var(--weight-light);
+  letter-spacing: var(--track-display);
+}
+
+.auth-sub {
+  font-size: var(--text-small);
+  color: var(--text-muted);
+  max-width: 34ch;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.auth-field label {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  color: var(--text-soft);
+}
+
+.auth-submit {
+  width: 100%;
+  padding: 12px var(--space-4);
+}
+
+.auth-link {
+  align-self: center;
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  cursor: pointer;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.auth-link:hover { color: var(--brand-500); }
+
+.auth-error,
+.auth-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--text-small);
+  line-height: var(--leading-normal);
+}
+
+.auth-error {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.auth-notice {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.auth-error svg,
+.auth-notice svg { flex: none; margin-top: 2px; }
+
+.auth-foot {
+  text-align: center;
+  font-size: var(--text-small);
+  color: var(--text-muted);
+}
+
+.auth-foot a {
+  color: var(--brand-500);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.auth-foot a:hover { text-decoration: underline; }
+
+.auth-disclaimer {
+  max-width: 46ch;
+  text-align: center;
+  font-size: var(--text-small);
+  color: var(--text-muted);
+  line-height: var(--leading-normal);
+}

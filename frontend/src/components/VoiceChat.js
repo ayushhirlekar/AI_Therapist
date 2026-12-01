@@ -1,322 +1,454 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Home, Clock, BarChart2, MessageCircle, Mic, Square, Pause, Play } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Square, Pause, Play, AlertTriangle, MessageSquare } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import AppShell from './AppShell';
+import ConfirmDialog from './ConfirmDialog';
+import Orb from './Orb';
+import { sendVoiceClip, audioUrl, getSessionId, endSession } from '../api';
+import { createTurnDetector } from './turnTaking';
+import './Conversation.css';
 import './VoiceChat.css';
+
+// Thresholds and timings now live in turnTaking.js, where they are tested.
+const MIN_CLIP_BYTES = 2000;
+
+function pickMimeType() {
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/mp4',
+  ];
+  if (typeof MediaRecorder === 'undefined') return '';
+  return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+}
+
+const PHASE_COPY = {
+  idle: { label: 'Getting ready…', hint: '' },
+  listening: { label: 'Listening', hint: 'Just start talking — NEO waits for you to finish.' },
+  speaking: { label: 'Hearing you', hint: 'Take your time; a short pause is fine.' },
+  thinking: { label: 'Thinking…', hint: '' },
+  replying: { label: 'NEO is speaking', hint: 'Talk over NEO any time to cut in.' },
+  paused: { label: 'Paused', hint: 'The microphone is off.' },
+  error: { label: 'Microphone unavailable', hint: '' },
+};
 
 function VoiceChat() {
   const navigate = useNavigate();
-  const [messages, setMessages] = useState([
-    {
-      type: 'bot',
-      text: "Hey there! How's it going today? What's on your mind?",
-      timestamp: new Date()
-    }
-  ]);
-  const [status, setStatus] = useState('Initializing...');
-  const [isPaused, setIsPaused] = useState(false);
-  
-  // All refs persist across renders
+  const [messages, setMessages] = useState([]);
+  const [phase, setPhase] = useState('idle');
+  const [level, setLevel] = useState(0);
+  const [micError, setMicError] = useState(null);
+  const [showTranscript, setShowTranscript] = useState(true);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
   const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const silenceTimerRef = useRef(null);
+  // The recording in progress: its own chunk array and its own discard flag,
+  // so a finished turn cannot be clobbered by the next one starting.
+  const recordingRef = useRef(null);
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
-  const animationFrameRef = useRef(null);
+  const frameRef = useRef(null);
   const streamRef = useRef(null);
-  const messagesEndRef = useRef(null);
+  const endRef = useRef(null);
+  const playbackRef = useRef(null);
+  const mimeTypeRef = useRef('');
+  const levelThrottleRef = useRef(0);
+
   const stateRef = useRef({
     isRecording: false,
     isProcessing: false,
-    isPaused: false
+    isPaused: false,
+    isReplying: false,
   });
 
-  // Scroll to bottom when messages change
+  // The turn-taking state machine. Tested on its own in turnTaking.test.js.
+  const detectorRef = useRef(createTurnDetector());
+
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages]);
 
-  // Initialize on mount only
-  useEffect(() => {
-    initializeVoiceChat();
-    return () => {
-      cleanup();
-    };
-  }, []);
+  /**
+   * Handle one finished recording.
+   *
+   * It is handed the recording it belongs to rather than reading a shared
+   * buffer. MediaRecorder fires `onstop` asynchronously, so with one shared
+   * array the next turn could start and clear it before the finished turn
+   * had been read -- and that turn was then silently dropped. With a 1.5s
+   * end-of-turn pause that was rare; once the pause came down to the length
+   * of an ordinary mid-thought breath it happened constantly, and looked
+   * like NEO ignoring what you had just said.
+   */
+  const processAudio = useCallback(async (recording) => {
+    const chunks = (recording && recording.chunks) || [];
+    if (chunks.length === 0 || stateRef.current.isProcessing) return;
 
-  const initializeVoiceChat = async () => {
-    try {
-      console.log('📱 Requesting microphone...');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-
-      audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
-      analyserRef.current = audioContextRef.current.createAnalyser();
-      const source = audioContextRef.current.createMediaStreamSource(stream);
-      source.connect(analyserRef.current);
-      analyserRef.current.fftSize = 256;
-
-      mediaRecorderRef.current = new MediaRecorder(stream);
-      audioChunksRef.current = [];
-
-      mediaRecorderRef.current.ondataavailable = (event) => {
-        audioChunksRef.current.push(event.data);
-      };
-
-      mediaRecorderRef.current.onstop = processAudio;
-
-      setStatus(' Listening...');
-      detectVoice();
-      console.log('✅ Voice chat initialized');
-    } catch (error) {
-      console.error('❌ Init error:', error);
-      setStatus('Microphone access denied');
-    }
-  };
-
-  const detectVoice = () => {
-    if (!analyserRef.current) return;
-
-    const dataArray = new Uint8Array(analyserRef.current.frequencyBinCount);
-    analyserRef.current.getByteFrequencyData(dataArray);
-
-    let sum = 0;
-    for (let i = 0; i < dataArray.length; i++) {
-      sum += dataArray[i] * dataArray[i];
-    }
-    const rms = Math.sqrt(sum / dataArray.length);
-
-    // Start recording on voice
-    if (rms > 25 && !stateRef.current.isRecording && !stateRef.current.isProcessing && !stateRef.current.isPaused) {
-      console.log('🎤 Recording...');
-      stateRef.current.isRecording = true;
-      setStatus(' Speaking...');
-      audioChunksRef.current = [];
-
-      if (mediaRecorderRef.current?.state === 'inactive') {
-        mediaRecorderRef.current.start();
-      }
-
-      if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    }
-
-    // Stop recording on silence
-    if (rms <= 25 && stateRef.current.isRecording) {
-      if (!silenceTimerRef.current) {
-        silenceTimerRef.current = setTimeout(() => {
-          console.log('🤫 Silence detected');
-          if (mediaRecorderRef.current?.state === 'recording') {
-            mediaRecorderRef.current.stop();
-          }
-          stateRef.current.isRecording = false;
-          silenceTimerRef.current = null;
-        }, 1500);
-      }
-    }
-
-    // Reset timer if still speaking
-    if (rms > 25 && silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-
-    animationFrameRef.current = requestAnimationFrame(detectVoice);
-  };
-
-  const processAudio = async () => {
-    if (audioChunksRef.current.length === 0 || stateRef.current.isProcessing) {
-      console.log('Skipping - no audio or already processing');
+    // The turn detector judged this too short to be speech -- a cough, a
+    // click, a chair. Throwing it away here avoids a round trip and a reply
+    // to nothing.
+    if (recording.discard) {
+      setPhase(stateRef.current.isPaused ? 'paused' : 'listening');
       return;
     }
 
-    const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
-    console.log('📦 Blob size:', audioBlob.size);
+    const type = mimeTypeRef.current || 'audio/webm';
+    const blob = new Blob(chunks, { type });
 
-    if (audioBlob.size < 800) {
-      console.log('Audio too short');
-      audioChunksRef.current = [];
+    if (blob.size < MIN_CLIP_BYTES) {
+      setPhase(stateRef.current.isPaused ? 'paused' : 'listening');
       return;
     }
 
     stateRef.current.isProcessing = true;
-    setStatus(' Processing...');
+    setPhase('thinking');
 
-    try {
-      const formData = new FormData();
-      formData.append('audio', audioBlob);
-      formData.append('session_id', localStorage.getItem('session_id') || `session_${Date.now()}`);
-
-      console.log('📤 Sending audio...');
-      
-      const response = await fetch('http://localhost:8000/voice-chat-complete', {
-        method: 'POST',
-        body: formData,
-        headers: {
-          'Accept': 'application/json'
-        }
-      });
-
-      if (!response.ok) {
-        throw new Error(`Status ${response.status}`);
-      }
-
-      const data = await response.json();
-      console.log('✅ Got response');
-
-      if (data.session_id) {
-        localStorage.setItem('session_id', data.session_id);
-      }
-
-      // Add messages
-      setMessages(prev => [
-        ...prev,
-        { type: 'user', text: data.transcribed_text || 'Could not transcribe', timestamp: new Date() },
-        { type: 'bot', text: data.reply, timestamp: new Date() }
-      ]);
-
-      // Play audio
-      if (data.audio_url) {
-        const audioUrl = data.audio_url.startsWith('http') 
-          ? data.audio_url 
-          : `http://localhost:8000${data.audio_url}`;
-
-        console.log('🔊 Playing response...');
-        const audio = new Audio(audioUrl);
-        
-        audio.onended = () => {
-          console.log('✅ Done - resuming');
-          stateRef.current.isProcessing = false;
-          setStatus(' Listening...');
-        };
-
-        audio.onerror = () => {
-          stateRef.current.isProcessing = false;
-          setStatus(' Listening...');
-        };
-
-        audio.play().catch(e => {
-          console.log('Playback blocked:', e);
-          stateRef.current.isProcessing = false;
-          setStatus(' Listening...');
-        });
-      } else {
-        stateRef.current.isProcessing = false;
-        setStatus(' Listening...');
-      }
-
-    } catch (error) {
-      console.error('❌ Process error:', error);
-      setMessages(prev => [...prev, { type: 'bot', text: 'Error processing. Try again.', timestamp: new Date() }]);
+    const resume = () => {
       stateRef.current.isProcessing = false;
-      setStatus(' Listening...');
-    }
-
-    audioChunksRef.current = [];
-  };
-
-  const handlePause = () => {
-    setIsPaused(!isPaused);
-    stateRef.current.isPaused = !isPaused;
-    
-    if (!isPaused) {
-      // Pausing
-      if (mediaRecorderRef.current?.state === 'recording') {
-        mediaRecorderRef.current.stop();
-      }
-      setStatus('⏸️ Paused');
-    } else {
-      // Resuming
-      setStatus(' Listening...');
-    }
-  };
-
-  const handleEnd = () => {
-    if (!window.confirm('End session?')) return;
-
-    const sessionData = {
-      messages,
-      sessionId: localStorage.getItem('session_id'),
-      endTime: new Date().toISOString(),
-      duration: messages.length
+      stateRef.current.isReplying = false;
+      playbackRef.current = null;
+      setPhase(stateRef.current.isPaused ? 'paused' : 'listening');
     };
 
-    const allSessions = JSON.parse(localStorage.getItem('therapy_sessions') || '[]');
-    allSessions.push(sessionData);
-    localStorage.setItem('therapy_sessions', JSON.stringify(allSessions));
+    try {
+      const ext = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
+      const data = await sendVoiceClip(blob, `clip.${ext}`);
 
-    cleanup();
-    navigate('/');
-  };
+      setMessages((prev) => [
+        ...prev,
+        { role: 'user', text: data.transcribed_text || '(could not transcribe)', at: new Date() },
+        { role: 'assistant', text: data.reply, crisis: data.crisis, at: new Date() },
+      ]);
 
-  const cleanup = () => {
-    console.log('🧹 Cleaning up');
-    if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
+      const url = audioUrl(data.audio_url);
+      if (url) {
+        const audio = new Audio(url);
+        playbackRef.current = audio;
+
+        // The reply text now arrives before its audio exists -- the server
+        // holds /audio open while synthesis finishes. So stay in 'thinking'
+        // until sound actually starts, or the orb mimes speaking in silence.
+        // `isReplying` is what lets the detector listen for an interruption.
+        // It is set when sound actually starts, not when the URL arrives, so
+        // the person is never "interrupting" silence.
+        audio.onplaying = () => {
+          stateRef.current.isReplying = true;
+          setPhase('replying');
+        };
+        audio.onended = resume;
+        audio.onerror = resume;
+        audio.play().catch(resume);
+      } else {
+        resume();
+      }
+    } catch (error) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: error.hint ? `${error.message}\n\n${error.hint}` : error.message,
+          isError: true,
+          at: new Date(),
+        },
+      ]);
+      resume();
+    }
+  }, []);
+
+  /** Stop any reply that is currently being spoken. */
+  const stopPlayback = useCallback(() => {
+    const audio = playbackRef.current;
+    playbackRef.current = null;
+    if (audio) {
+      // Drop the handlers first: pausing fires neither `ended` nor `error`,
+      // and a stale `onended` arriving later would reset the phase under a
+      // turn that has already started.
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onplaying = null;
+      try {
+        audio.pause();
+      } catch {
+        /* already gone */
+      }
+    }
+  }, []);
+
+  /**
+   * Start a turn. Returns false when the recorder was not ready.
+   *
+   * Each turn gets a fresh buffer and its own `onstop`, so the handler that
+   * fires always receives the audio it was recording -- never whatever the
+   * next turn has started collecting.
+   */
+  const beginRecording = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state !== 'inactive') return false;
+
+    const recording = { chunks: [], discard: false };
+    recordingRef.current = recording;
+
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) recording.chunks.push(event.data);
+    };
+    recorder.onstop = () => processAudio(recording);
+
+    recorder.start();
+    stateRef.current.isRecording = true;
+    setPhase('speaking');
+    return true;
+  }, [processAudio]);
+
+  const detectVoice = useCallback(() => {
+    const analyser = analyserRef.current;
+    if (!analyser) return;
+
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(data);
+
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 1) sum += data[i] * data[i];
+    const rms = Math.sqrt(sum / data.length);
+
+    const s = stateRef.current;
+    const recorder = mediaRecorderRef.current;
+
+    // Drive the orb from the real input level, so it is visible that the mic
+    // is working. Throttled to ~20fps: this runs inside requestAnimationFrame
+    // and a setState every frame would re-render the whole page 60x a second.
+    const now = performance.now();
+    if (now - levelThrottleRef.current > 50) {
+      levelThrottleRef.current = now;
+      const muted = s.isPaused || s.isProcessing;
+      setLevel(muted ? 0 : Math.min(1, rms / 70));
+    }
+
+    const event = detectorRef.current.feed(rms, now, {
+      replying: s.isReplying,
+      thinking: s.isProcessing,
+      paused: s.isPaused,
+    });
+
+    if (event) {
+      if (event.type === 'start') {
+        beginRecording();
+      } else if (event.type === 'end' || event.type === 'discard') {
+        // `discard` is a cough or a click: stop, but throw the clip away
+        // instead of spending a round trip replying to it.
+        if (recordingRef.current) {
+          recordingRef.current.discard = event.type === 'discard';
+        }
+        s.isRecording = false;
+        if (recorder && recorder.state === 'recording') recorder.stop();
+      } else if (event.type === 'bargein') {
+        // Talked over. A real conversation lets you do this, so cut the
+        // reply off and start listening immediately.
+        stopPlayback();
+        s.isReplying = false;
+        s.isProcessing = false;
+        if (!beginRecording()) setPhase('listening');
+      }
+    }
+
+    frameRef.current = requestAnimationFrame(detectVoice);
+  }, [stopPlayback, beginRecording]);
+
+  const cleanup = useCallback(() => {
+    if (frameRef.current) cancelAnimationFrame(frameRef.current);
+    stopPlayback();
     if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
-    if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop());
-    if (audioContextRef.current?.state !== 'closed') audioContextRef.current?.close?.();
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+    }
+  }, [stopPlayback]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const init = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        audioContextRef.current = new Ctx();
+        analyserRef.current = audioContextRef.current.createAnalyser();
+        analyserRef.current.fftSize = 256;
+        audioContextRef.current.createMediaStreamSource(stream).connect(analyserRef.current);
+
+        const mimeType = pickMimeType();
+        mimeTypeRef.current = mimeType;
+        // `ondataavailable` and `onstop` are attached per turn, in
+        // beginRecording, so each recording keeps its own buffer.
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        mediaRecorderRef.current = recorder;
+
+        setPhase('listening');
+        detectVoice();
+      } catch (error) {
+        setMicError(
+          error && error.name === 'NotAllowedError'
+            ? 'NEO needs microphone access to hear you. Allow it in your browser settings and reload, or switch to text chat.'
+            : 'No microphone was found. Connect one and reload, or switch to text chat.'
+        );
+        setPhase('error');
+      }
+    };
+
+    init();
+    return () => {
+      cancelled = true;
+      cleanup();
+    };
+  }, [detectVoice, processAudio, cleanup]);
+
+  const togglePause = () => {
+    const next = !stateRef.current.isPaused;
+    stateRef.current.isPaused = next;
+
+    if (next) {
+      // Pausing mid-turn throws the partial clip away rather than sending
+      // half a sentence.
+      if (recordingRef.current) recordingRef.current.discard = true;
+      stateRef.current.isRecording = false;
+      if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      stopPlayback();
+      stateRef.current.isReplying = false;
+      detectorRef.current.reset();
+      setLevel(0);
+      setPhase('paused');
+    } else {
+      detectorRef.current.reset();
+      setPhase('listening');
+    }
   };
+
+  const finish = async () => {
+    cleanup();
+    const id = getSessionId();
+    if (id) {
+      try {
+        await endSession(id);
+      } catch {
+        /* transcript already persisted */
+      }
+    }
+    setConfirmOpen(false);
+    navigate('/history');
+  };
+
+  const isPaused = phase === 'paused';
+  const copy = PHASE_COPY[phase] || PHASE_COPY.idle;
+
+  // While idle the orb breathes on the 4-7-8 cadence; once it hears you the
+  // live level takes over.
+  const orbState =
+    phase === 'thinking' ? 'thinking'
+    : phase === 'replying' ? 'speaking'
+    : phase === 'paused' || phase === 'error' || phase === 'idle' ? 'idle'
+    : 'listening';
 
   return (
-    <div className="voice-chat-container">
-      <div className="sidebar">
-        <div className="sidebar-logo">
-          <div className="logo-circle">NEO</div>
-        </div>
-        <div className="sidebar-icons">
-          <button className="icon-btn"><Home size={22} /></button>
-          <button className="icon-btn"><Clock size={22} /></button>
-          <button className="icon-btn"><BarChart2 size={22} /></button>
-          <button className="icon-btn"><MessageCircle size={22} /></button>
-        </div>
-      </div>
+    <AppShell
+      bleed
+      title="Voice"
+      actions={
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowTranscript((v) => !v)}
+          aria-pressed={showTranscript}
+        >
+          <MessageSquare size={15} aria-hidden="true" />
+          Conversation
+        </button>
+      }
+    >
+      <div className={`voice${showTranscript ? ' has-transcript' : ''}`}>
+        <section className="voice-stage" aria-live="polite">
+          <Orb size={188} state={orbState} level={level} />
 
-      <div className="session-main">
-        <div className="session-center">
-          <div className="ai-orb listening">
-            <div className="orb-inner">
-              <Mic size={32} color="white" />
-            </div>
-            <div className="orb-glow"></div>
+          <div className="voice-copy">
+            <p className="voice-phase">{copy.label}</p>
+            {copy.hint && <p className="voice-hint">{copy.hint}</p>}
           </div>
 
-          <div className="session-status">{status}</div>
+          {micError && (
+            <p className="voice-error" role="alert">
+              <AlertTriangle size={15} aria-hidden="true" />
+              {micError}
+            </p>
+          )}
 
-          <div className="session-controls">
-            <button className="control-btn pause-btn" onClick={handlePause}>
-              {isPaused ? <Play size={18} /> : <Pause size={18} />}
+          <div className="voice-controls">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={togglePause}
+              disabled={!!micError}
+            >
+              {isPaused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
               {isPaused ? 'Resume' : 'Pause'}
             </button>
-            <button className="control-btn end-btn" onClick={handleEnd}>
-              <Square size={18} />
-              End
+            <button type="button" className="btn btn-primary" onClick={() => setConfirmOpen(true)}>
+              <Square size={16} aria-hidden="true" />
+              End session
             </button>
           </div>
-        </div>
+        </section>
 
-        <div className="chat-panel">
-          <div className="chat-header">
-            <h3>Conversation</h3>
-            <span className="message-count">{messages.length} messages</span>
-          </div>
-          <div className="chat-messages">
-            {messages.map((msg, i) => (
-              <div key={i} className={`chat-message ${msg.type}`}>
-                <div className="message-avatar">
-                  <div className={msg.type === 'bot' ? 'avatar-bot' : 'avatar-user'}>
-                    {msg.type === 'bot' ? 'AI' : 'U'}
+        {showTranscript && (
+          <aside className="voice-transcript" aria-label="Conversation">
+            <header className="voice-transcript-head">
+              <h2>Conversation</h2>
+              <span className="voice-transcript-count">
+                {messages.length} {messages.length === 1 ? 'message' : 'messages'}
+              </span>
+            </header>
+            <div className="voice-transcript-body scroll-area">
+              {messages.length === 0 ? (
+                <p className="voice-transcript-empty">
+                  What you say and what NEO says back will appear here.
+                </p>
+              ) : (
+                messages.map((msg, i) => (
+                  <div key={i} className={`bubble-row is-${msg.role}`}>
+                    <div
+                      className={`bubble${msg.isError ? ' is-error' : ''}${msg.crisis ? ' is-crisis' : ''}`}
+                    >
+                      {msg.crisis && (
+                        <p className="bubble-flag">
+                          <AlertTriangle size={14} aria-hidden="true" />
+                          Support resources
+                        </p>
+                      )}
+                      {msg.text}
+                    </div>
                   </div>
-                </div>
-                <div className="message-content">
-                  <div className="message-sender">{msg.type === 'bot' ? 'NEO' : 'You'}</div>
-                  <div className="message-bubble">{msg.text}</div>
-                </div>
-              </div>
-            ))}
-            <div ref={messagesEndRef} />
-          </div>
-        </div>
+                ))
+              )}
+              <div ref={endRef} />
+            </div>
+          </aside>
+        )}
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="End this session?"
+        body="The conversation will be saved to your history and analysed for Insights."
+        confirmLabel="End session"
+        onConfirm={finish}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </AppShell>
   );
 }
 

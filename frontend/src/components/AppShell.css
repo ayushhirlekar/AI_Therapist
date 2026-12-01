@@ -1,0 +1,237 @@
+/* =============================================================================
+   AppShell — frosted left rail on desktop, frosted bottom tab bar on phones.
+
+   The chrome is the one place backdrop-filter earns its cost: fixed surfaces
+   that sit over the atmosphere. Everything else uses solid tones, because
+   stacked blur layers are slow on phones and quickly unreadable.
+   ========================================================================== */
+
+.shell {
+  display: flex;
+  height: 100%;
+}
+
+/* --- Rail ---------------------------------------------------------------- */
+
+.shell-rail {
+  width: var(--rail-width);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  background: var(--veil);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border-right: 1px solid var(--border);
+}
+
+.shell-logo {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  margin-bottom: var(--space-4);
+  border-radius: 50%;
+  transition: transform var(--speed-hover) var(--ease);
+}
+
+.shell-logo:hover { transform: scale(1.06); }
+
+.shell-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 100%;
+  flex: 1;
+}
+
+.shell-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-2) 2px;
+  border-radius: var(--radius-card);
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: background var(--speed-hover) var(--ease),
+              color var(--speed-hover) var(--ease);
+}
+
+.shell-link:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+.shell-link-label {
+  font-size: 10px;
+  font-weight: var(--weight-medium);
+  letter-spacing: 0.015em;
+}
+
+.shell-link.is-active {
+  background: var(--brand-soft);
+  color: var(--brand-500);
+}
+
+.shell-theme {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background var(--speed-hover) var(--ease),
+              color var(--speed-hover) var(--ease);
+}
+
+.shell-theme:hover {
+  background: var(--panel-hover);
+  color: var(--text);
+}
+
+/* --- Body ---------------------------------------------------------------- */
+
+.shell-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.shell-header {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-7) var(--space-7) var(--space-5);
+}
+
+.shell-heading { min-width: 0; }
+
+.shell-subtitle {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  margin-top: var(--space-2);
+}
+
+.shell-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex: none;
+  align-items: center;
+}
+
+.shell-main {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-7) var(--space-7);
+  overflow-y: auto;
+}
+
+/* Full-height panes (chat, voice) own their scrolling and sit flush. */
+.shell-body.is-bleed .shell-main {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-body.is-bleed .shell-header {
+  padding: var(--space-4) var(--space-5);
+  align-items: center;
+  background: var(--veil);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border-bottom: 1px solid var(--border);
+}
+
+.shell-body.is-bleed .shell-header h1 {
+  font-size: var(--text-title);
+  font-weight: var(--weight-regular);
+  letter-spacing: -0.01em;
+}
+
+/* =============================================================================
+   Phone — the rail becomes a bottom tab bar.
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  .shell { flex-direction: column; }
+
+  .shell-rail {
+    order: 2;
+    width: 100%;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+    height: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .shell-logo,
+  .shell-theme { display: none; }
+
+  .shell-nav { flex-direction: row; gap: 0; }
+  .shell-nav li { flex: 1; }
+
+  .shell-link {
+    height: 100%;
+    justify-content: center;
+    border-radius: 0;
+    gap: 3px;
+  }
+
+  .shell-link.is-active {
+    background: transparent;
+    box-shadow: inset 0 2px 0 var(--brand-500);
+  }
+
+  .shell-body { order: 1; flex: 1; min-height: 0; }
+
+  .shell-header { padding: var(--space-6) var(--space-4) var(--space-4); }
+  .shell-main { padding: 0 var(--space-4) var(--space-5); }
+
+  /* No room for a title and its controls on one 375px line, and the tab bar
+     already names the page. */
+  .shell-body.is-bleed .shell-heading { display: none; }
+  .shell-body.is-bleed .shell-header { padding: var(--space-3) var(--space-4); }
+
+  .shell-body.is-bleed .shell-actions {
+    flex: 1;
+    min-width: 0;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 359px) {
+  .shell-link-label { display: none; }
+}
+
+/* --- Account / theme controls at the foot of the rail -------------------- */
+.shell-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: center;
+  flex: none;
+}
+
+@media (max-width: 767px) {
+  .shell-foot { display: none; }
+}

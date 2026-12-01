@@ -13,6 +13,11 @@
 
 # misc
 .DS_Store
+
+# Secrets. Create React App's default list omits plain `.env`, which is where
+# the Supabase keys live -- so it is added explicitly here.
+.env
+!.env.example
 .env.local
 .env.development.local
 .env.test.local

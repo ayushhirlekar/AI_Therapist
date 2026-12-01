@@ -1,0 +1,98 @@
+/* =============================================================================
+   Feedback form.
+   ========================================================================== */
+
+.feedback {
+  max-width: 620px;
+  margin: 0 auto;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  background: var(--panel);
+  border-radius: var(--radius-panel);
+  padding: var(--space-5);
+  box-shadow: var(--shadow-raised);
+}
+
+.feedback-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.feedback-group legend,
+.feedback-legend {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+  padding: 0;
+}
+
+.feedback-ratings {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.feedback-rating {
+  padding: 9px var(--space-4);
+  background: var(--surface-sunk);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--text-soft);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: border-color var(--speed-hover) var(--ease),
+              background var(--speed-hover) var(--ease),
+              color var(--speed-hover) var(--ease);
+}
+
+.feedback-rating:hover { border-color: var(--border-strong); color: var(--text); }
+
+.feedback-rating.is-active {
+  background: var(--brand-soft);
+  border-color: var(--brand-500);
+  color: var(--brand-500);
+  font-weight: var(--weight-semibold);
+}
+
+.feedback-textarea {
+  resize: vertical;
+  min-height: 130px;
+  line-height: var(--leading-normal);
+}
+
+.feedback-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.feedback-count {
+  font-size: var(--text-small);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.feedback-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-7) var(--space-5);
+  background: var(--panel);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-raised);
+}
+
+.feedback-done p { color: var(--text-muted); font-size: var(--text-small); }

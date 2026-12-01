@@ -1,0 +1,146 @@
+/* =============================================================================
+   Orb — NEO's signature object.
+
+   A lit sphere, not a flat disc: two-stop gradient, a specular highlight, an
+   inner shadow along the bottom edge, and a soft radial glow behind it. A
+   flat circle of brand colour is the most generic shape there is, and no
+   glyph sits inside it — the form is the mark.
+   ========================================================================== */
+
+.orb {
+  position: relative;
+  width: var(--orb-size, 120px);
+  height: var(--orb-size, 120px);
+  display: grid;
+  place-items: center;
+  flex: none;
+  --orb-a: var(--orb-hi);
+  --orb-b: var(--orb-lo);
+  --orb-g: var(--orb-glow);
+}
+
+/* Soft radial falloff, not a hard-edged circle. */
+.orb-halo {
+  position: absolute;
+  inset: -14%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--orb-g) 0%, transparent 68%);
+  opacity: 0.85;
+  transform: scale(0.82);
+}
+
+.orb-core {
+  position: relative;
+  width: 58%;
+  height: 58%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(152deg, var(--orb-a) 4%, var(--orb-b) 96%);
+  box-shadow:
+    0 0 36px -6px var(--orb-g),
+    0 20px 44px -18px var(--orb-g),
+    inset 0 2px 14px rgba(255, 255, 255, 0.45),
+    inset 0 -12px 26px rgba(4, 16, 40, 0.22);
+  transition: background var(--speed-enter) var(--ease),
+              box-shadow var(--speed-enter) var(--ease);
+}
+
+/* Specular highlight — the detail that makes it read as a sphere. */
+.orb-core::after {
+  content: "";
+  position: absolute;
+  top: 9%;
+  left: 16%;
+  width: 46%;
+  height: 34%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.62), transparent 72%);
+  pointer-events: none;
+}
+
+/* --- Breathing: inhale 4s, hold 7s, exhale 8s = 19s ---------------------- */
+
+@keyframes orb-breathe {
+  0%     { transform: scale(0.8);  opacity: 0.62; }
+  21.05% { transform: scale(1.02); opacity: 1; }
+  57.89% { transform: scale(1.02); opacity: 1; }
+  100%   { transform: scale(0.8);  opacity: 0.62; }
+}
+
+.orb.is-breathing .orb-halo,
+.orb.is-listening .orb-halo {
+  animation: orb-breathe var(--breathe-duration) var(--ease-soft) infinite;
+}
+
+/* A live audio level takes over from the breathing rhythm. */
+.orb.is-reactive .orb-halo {
+  animation: none;
+  transition: transform 90ms linear, opacity 90ms linear;
+}
+
+/* --- Thinking ------------------------------------------------------------ */
+
+.orb.is-thinking {
+  --orb-a: #9fb3c8;
+  --orb-b: #5b6b80;
+  --orb-g: rgba(120, 140, 165, 0.4);
+}
+
+.orb.is-thinking .orb-core { animation: orb-think 1.5s var(--ease-soft) infinite; }
+.orb.is-thinking .orb-halo { animation: none; opacity: 0.5; }
+
+@keyframes orb-think {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.05); }
+}
+
+/* --- Speaking ------------------------------------------------------------
+   Concentric ripples expanding outward. Colour alone did not read as "it is
+   talking"; motion radiating from the sphere does.
+   ------------------------------------------------------------------------ */
+
+.orb.is-speaking {
+  --orb-a: var(--orb-hi-speak);
+  --orb-b: var(--orb-lo-speak);
+  --orb-g: var(--orb-glow-speak);
+}
+
+.orb.is-speaking .orb-halo { animation: orb-breathe 3.4s var(--ease-soft) infinite; }
+
+.orb-ripple {
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 1.5px solid var(--orb-a);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.orb.is-speaking .orb-ripple { animation: orb-ripple 2.4s var(--ease-soft) infinite; }
+.orb.is-speaking .orb-ripple:nth-of-type(2) { animation-delay: 0.8s; }
+.orb.is-speaking .orb-ripple:nth-of-type(3) { animation-delay: 1.6s; }
+
+@keyframes orb-ripple {
+  0%   { transform: scale(0.82); opacity: 0.55; }
+  100% { transform: scale(1.5);  opacity: 0; }
+}
+
+/* --- Idle / unavailable --------------------------------------------------
+   Dimmed and desaturated, but still a sphere — never a dead grey disc.
+   ------------------------------------------------------------------------ */
+
+.orb.is-idle {
+  --orb-a: #b8c6d6;
+  --orb-b: #76889d;
+  --orb-g: rgba(130, 150, 172, 0.3);
+}
+
+.orb.is-idle .orb-core { box-shadow: inset 0 2px 12px rgba(255, 255, 255, 0.35), inset 0 -10px 22px rgba(4, 16, 40, 0.18); }
+.orb.is-idle .orb-halo { animation: none; opacity: 0.4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-halo { animation: none !important; transform: scale(0.92); }
+  .orb-ripple { animation: none !important; opacity: 0; }
+  .orb-core { animation: none !important; }
+}

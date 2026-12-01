@@ -1,0 +1,280 @@
+/* =============================================================================
+   Conversation — shared by the text chat and the voice transcript.
+
+   Messages sit directly on the page rather than inside a bordered card. The
+   old treatment nested page -> card -> bubble, three surfaces to show one
+   sentence, and gave both speakers identical full-width bubbles.
+   ========================================================================== */
+
+.conv {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+/* --- Status in the header ------------------------------------------------ */
+
+.conv-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  color: var(--text-muted);
+  padding-right: var(--space-2);
+  /* Long status strings must truncate rather than push the button away. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.conv-status.is-online  .conv-dot { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
+.conv-status.is-warn    .conv-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.conv-status.is-bad     .conv-dot { background: var(--bad);  box-shadow: 0 0 0 3px var(--bad-soft); }
+.conv-status.is-checking .conv-dot { background: var(--border-strong); }
+
+/* --- Thread -------------------------------------------------------------- */
+
+.conv-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-5) var(--space-5) var(--space-3);
+}
+
+.conv-thread {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* Short conversations sit at the bottom, near the composer, instead of
+     stranding one line at the top of an empty page. */
+  min-height: 100%;
+  justify-content: flex-end;
+}
+
+/* --- Opening state ------------------------------------------------------- */
+
+.conv-opening {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6) 0 var(--space-5);
+  margin-top: auto;
+}
+
+.conv-opening h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3.4vw, 2.375rem);
+  font-weight: var(--weight-light);
+  letter-spacing: var(--track-display);
+  line-height: var(--leading-tight);
+}
+
+.conv-opening p {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  max-width: 52ch;
+}
+
+.conv-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.conv-starter {
+  padding: 9px var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--text-soft);
+  font-size: var(--text-small);
+  cursor: pointer;
+  transition: border-color var(--speed-hover) var(--ease),
+              color var(--speed-hover) var(--ease),
+              background var(--speed-hover) var(--ease);
+}
+
+.conv-starter:hover {
+  border-color: var(--brand-500);
+  color: var(--brand-500);
+  background: var(--brand-soft);
+}
+
+/* --- Bubbles -------------------------------------------------------------
+   Side and colour carry the speaker, so avatars and name labels are gone.
+   ------------------------------------------------------------------------ */
+
+.bubble-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 76%;
+}
+
+.bubble-row.is-assistant { align-self: flex-start; align-items: flex-start; }
+.bubble-row.is-user      { align-self: flex-end;   align-items: flex-end; }
+
+/* Consecutive messages from the same speaker read as one turn. */
+.bubble-row.is-grouped { margin-top: calc(var(--space-3) * -1 + 3px); }
+
+.bubble {
+  padding: 10px var(--space-4);
+  border-radius: var(--radius-panel);
+  font-size: var(--text-body);
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.is-assistant .bubble {
+  background: var(--panel);
+  color: var(--text);
+  border-bottom-left-radius: var(--space-1);
+  box-shadow: var(--shadow-rest);
+}
+
+.is-user .bubble {
+  background: var(--brand-500);
+  color: var(--text-on-accent);
+  border-bottom-right-radius: var(--space-1);
+}
+
+.bubble.is-error {
+  background: var(--bad-soft);
+  color: var(--bad);
+  box-shadow: none;
+}
+
+.bubble.is-crisis {
+  background: var(--warn-soft);
+  color: var(--text);
+  max-width: 60ch;
+  box-shadow: none;
+}
+
+.bubble-flag {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--warn);
+  margin-bottom: var(--space-2);
+}
+
+.bubble-time {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  padding: 0 var(--space-2);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--speed-hover) var(--ease);
+}
+
+/* Timestamps are recorded but were never shown; reveal on hover or focus so
+   they are available without cluttering every line. */
+.bubble-row:hover .bubble-time,
+.bubble-row:focus-within .bubble-time { opacity: 1; }
+
+.bubble.is-typing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: var(--space-4);
+}
+
+.bubble.is-typing span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  animation: typing 1.2s infinite;
+}
+
+.bubble.is-typing span:nth-child(2) { animation-delay: 0.15s; }
+.bubble.is-typing span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes typing {
+  0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+  30%           { opacity: 1;   transform: translateY(-3px); }
+}
+
+/* --- Composer -------------------------------------------------------------
+   Flush with the thread and the same width, instead of floating below the
+   card at a narrower width.
+   ------------------------------------------------------------------------ */
+
+/* The one hard edge on the screen: the composer anchors all that softness. */
+.composer {
+  flex: none;
+  border-top: 1px solid var(--border);
+  background: var(--veil);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  padding: var(--space-3) var(--space-5);
+}
+
+.composer-inner {
+  max-width: var(--content-max);
+  margin: 0 auto;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.composer-field {
+  flex: 1;
+  min-width: 0;
+  padding: 12px var(--space-5);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  transition: border-color var(--speed-hover) var(--ease),
+              box-shadow var(--speed-hover) var(--ease);
+}
+
+.composer-field::placeholder { color: var(--text-muted); }
+
+.composer-field:focus {
+  outline: none;
+  border-color: var(--brand-500);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
+.composer-send {
+  flex: none;
+  border-radius: 50%;
+}
+
+.composer-note {
+  max-width: var(--content-max);
+  margin: var(--space-2) auto 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 767px) {
+  .conv-scroll { padding: var(--space-4) var(--space-4) var(--space-2); }
+  .composer { padding: var(--space-3) var(--space-4); }
+  .bubble-row { max-width: 88%; }
+  .conv-opening h2 { font-size: 1.625rem; }
+  /* Touch devices have no hover, so timestamps would never appear. */
+  .bubble-time { opacity: 1; }
+}

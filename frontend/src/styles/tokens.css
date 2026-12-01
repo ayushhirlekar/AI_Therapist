@@ -1,0 +1,299 @@
+/* =============================================================================
+   NEO design tokens — "Soft Atmosphere".
+
+   Every colour, size, space and shadow comes from here. Components must not
+   hardcode values; if something is missing, add a token.
+
+   The look: an ambient gradient field instead of a flat fill, surfaces
+   separated by tone and soft shadow rather than 1px borders, a wide
+   typographic scale (11px → 68px) with an extralight display weight, and one
+   saturated accent moment per screen.
+
+   Contrast: text tokens are checked against their surface for WCAG AA
+   (4.5:1 body, 3:1 large text and UI boundaries).
+   ========================================================================== */
+
+:root {
+  /* --- Brand ------------------------------------------------------------ */
+  /* White on #3b82f6 is 3.68:1 and fails AA for button labels; #2563eb
+     reaches 5.17:1. */
+  --brand-500: #2563eb;
+  --brand-600: #1d4ed8;
+  --brand-400: #60a5fa;
+  --brand-soft: #e5edff;
+
+  --teal-500: #0d9488;
+  --teal-soft: #d8f3ef;
+
+  /* Orb — a lit sphere, not a flat disc. Two stops plus a glow colour. */
+  --orb-hi: #5bc0ff;
+  --orb-lo: #1b63e8;
+  --orb-glow: rgba(72, 148, 255, 0.55);
+  --orb-hi-speak: #5fe8d2;
+  --orb-lo-speak: #0a8f86;
+  --orb-glow-speak: rgba(40, 200, 184, 0.5);
+
+  /* --- Neutral ramp (slate, biased slightly blue) ----------------------- */
+  --slate-50:  #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+
+  /* --- Surfaces ---------------------------------------------------------
+     --surface is the base tint the atmosphere sits on; --panel is a raised
+     surface. --veil is the translucent fill used for fixed chrome.
+     -------------------------------------------------------------------- */
+  --surface:       #f3f6fb;
+  --surface-sunk:  #e9eff7;
+  --panel:         #ffffff;
+  --panel-hover:   #f7f9fc;
+  --veil:          rgba(255, 255, 255, 0.72);
+  --border:        #e4eaf2;
+  --border-strong: #cfd9e6;
+
+  /* --- Text -------------------------------------------------------------- */
+  --text:        #0d1726;
+  --text-soft:   #46566b;
+  /* #64748b measured 4.39:1 on the atmosphere surface — just under AA for
+     11-13px labels. #5f6e82 clears it on both the surface and panels. */
+  --text-muted:  #5f6e82;
+  --text-on-accent: #ffffff;
+
+  /* --- Status ------------------------------------------------------------ */
+  --good: #047857;  --good-soft: #d9f5e6;
+  --warn: #b45309;  --warn-soft: #fdf0dc;
+  --bad:  #be123c;  --bad-soft:  #ffe8ec;
+
+  /* --- Emotion palette --------------------------------------------------- */
+  --emotion-joy: #0f9d58;
+  --emotion-sadness: #2563eb;
+  --emotion-anger: #dc2626;
+  --emotion-fear: #7c3aed;
+  --emotion-anxiety: #db2777;
+  --emotion-surprise: #ea580c;
+  --emotion-neutral: #64748b;
+
+  /* --- Atmosphere -------------------------------------------------------
+     Two very large, very soft radial washes behind everything. Low alpha is
+     the whole trick: strong enough to give depth, weak enough that text
+     contrast is untouched. Hue pair is swapped per time of day below.
+     -------------------------------------------------------------------- */
+  --wash-a: rgba(124, 92, 255, 0.13);
+  --wash-b: rgba(45, 157, 255, 0.12);
+  --grain-opacity: 0.025;
+
+  /* --- Typography --------------------------------------------------------
+     Scale ratio ~6:1. Display sizes use weight 200: large and light reads
+     calm; large and bold reads like a dashboard widget.
+     -------------------------------------------------------------------- */
+  --font-display: 'Sora', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  --text-hero:    clamp(2.5rem, 6vw, 4.25rem);  /* 40 → 68px */
+  --text-display: clamp(1.75rem, 3.6vw, 2.5rem);
+  --text-figure:  3.5rem;                        /* big numerals */
+  --text-title:   1.3125rem;
+  --text-heading: 1rem;
+  --text-body:    0.9375rem;
+  --text-small:   0.8125rem;
+  --text-label:   0.6875rem;
+
+  --weight-light: 200;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --leading-tight: 1.04;
+  --leading-snug: 1.25;
+  --leading-normal: 1.6;
+
+  --track-display: -0.035em;
+  --track-label: 0.14em;
+
+  /* --- Spacing ----------------------------------------------------------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  /* --- Radius — larger reads softer and more deliberate ------------------ */
+  --radius-control: 10px;
+  --radius-card: 16px;
+  --radius-panel: 26px;
+  --radius-pill: 999px;
+
+  /* --- Elevation — diffuse, never a hard drop shadow --------------------- */
+  --shadow-rest:    0 1px 2px rgba(13, 23, 38, 0.04);
+  --shadow-raised:  0 1px 2px rgba(13, 23, 38, 0.04), 0 16px 38px -24px rgba(13, 23, 38, 0.42);
+  --shadow-float:   0 2px 6px rgba(13, 23, 38, 0.05), 0 28px 60px -30px rgba(13, 23, 38, 0.5);
+  --shadow-overlay: 0 32px 80px -24px rgba(13, 23, 38, 0.32);
+
+  /* --- Motion ------------------------------------------------------------ */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-soft: cubic-bezier(0.33, 1, 0.68, 1);
+  --speed-hover: 120ms;
+  --speed-enter: 220ms;
+  /* 4-7-8 breathing: inhale 4s, hold 7s, exhale 8s. */
+  --breathe-duration: 19s;
+
+  /* --- Layout ------------------------------------------------------------ */
+  --rail-width: 80px;
+  --tabbar-height: 64px;
+  --content-max: 820px;
+  --reading-max: 66ch;
+
+  color-scheme: light;
+}
+
+/* =============================================================================
+   Time of day — the wash shifts with the hour.
+
+   Set as data-daypart on <html> by AppShell. For an app people open at 1am,
+   cooling and dimming after dark is a small kindness rather than a gimmick.
+   ========================================================================== */
+
+:root[data-daypart="morning"] {
+  --wash-a: rgba(255, 183, 94, 0.15);
+  --wash-b: rgba(96, 178, 255, 0.13);
+}
+:root[data-daypart="afternoon"] {
+  --wash-a: rgba(94, 160, 255, 0.14);
+  --wash-b: rgba(80, 214, 190, 0.11);
+}
+:root[data-daypart="evening"] {
+  --wash-a: rgba(168, 112, 255, 0.15);
+  --wash-b: rgba(255, 138, 96, 0.12);
+}
+:root[data-daypart="night"] {
+  --wash-a: rgba(96, 112, 220, 0.12);
+  --wash-b: rgba(44, 92, 160, 0.10);
+}
+
+/* =============================================================================
+   Dark theme.
+   ========================================================================== */
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --brand-500: #7b9bff;
+    --brand-600: #9ab2ff;
+    --brand-400: #4d84f0;
+    --brand-soft: #18233c;
+
+    --teal-500: #4fd1c5;
+    --teal-soft: #11352f;
+
+    --orb-hi: #7fb4ff;
+    --orb-lo: #2a4fd0;
+    --orb-glow: rgba(96, 150, 255, 0.5);
+    --orb-hi-speak: #6ff0dc;
+    --orb-lo-speak: #0f9c91;
+    --orb-glow-speak: rgba(60, 220, 200, 0.45);
+
+    --surface:       #080d15;
+    --surface-sunk:  #05090f;
+    --panel:         #121b28;
+    --panel-hover:   #1a2534;
+    --veil:          rgba(18, 27, 40, 0.72);
+    --border:        #1f2b3a;
+    --border-strong: #32435a;
+
+    --text:       #eef3f9;
+    --text-soft:  #b4c4d4;
+    --text-muted: #93a7bb;
+    --text-on-accent: #081019;
+
+    --good: #5ddba4;  --good-soft: #0d3326;
+    --warn: #f0b265;  --warn-soft: #3a2a12;
+    --bad:  #ff8fa3;  --bad-soft:  #3d1420;
+
+    --emotion-joy: #4ade80;
+    --emotion-sadness: #60a5fa;
+    --emotion-anger: #f87171;
+    --emotion-fear: #c4b5fd;
+    --emotion-anxiety: #f9a8d4;
+    --emotion-surprise: #fdba74;
+    --emotion-neutral: #94a3b8;
+
+    --wash-a: rgba(108, 86, 220, 0.22);
+    --wash-b: rgba(30, 110, 190, 0.20);
+    --grain-opacity: 0.035;
+
+    --shadow-rest:    0 1px 2px rgba(0, 0, 0, 0.5);
+    --shadow-raised:  0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -26px rgba(0, 0, 0, 0.9);
+    --shadow-float:   0 2px 6px rgba(0, 0, 0, 0.55), 0 30px 64px -30px rgba(0, 0, 0, 0.95);
+    --shadow-overlay: 0 36px 88px -26px rgba(0, 0, 0, 0.75);
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --brand-500: #7b9bff;
+  --brand-600: #9ab2ff;
+  --brand-400: #4d84f0;
+  --brand-soft: #18233c;
+
+  --teal-500: #4fd1c5;
+  --teal-soft: #11352f;
+
+  --orb-hi: #7fb4ff;
+  --orb-lo: #2a4fd0;
+  --orb-glow: rgba(96, 150, 255, 0.5);
+  --orb-hi-speak: #6ff0dc;
+  --orb-lo-speak: #0f9c91;
+  --orb-glow-speak: rgba(60, 220, 200, 0.45);
+
+  --surface:       #080d15;
+  --surface-sunk:  #05090f;
+  --panel:         #121b28;
+  --panel-hover:   #1a2534;
+  --veil:          rgba(18, 27, 40, 0.72);
+  --border:        #1f2b3a;
+  --border-strong: #32435a;
+
+  --text:       #eef3f9;
+  --text-soft:  #b4c4d4;
+  --text-muted: #93a7bb;
+  --text-on-accent: #081019;
+
+  --good: #5ddba4;  --good-soft: #0d3326;
+  --warn: #f0b265;  --warn-soft: #3a2a12;
+  --bad:  #ff8fa3;  --bad-soft:  #3d1420;
+
+  --emotion-joy: #4ade80;
+  --emotion-sadness: #60a5fa;
+  --emotion-anger: #f87171;
+  --emotion-fear: #c4b5fd;
+  --emotion-anxiety: #f9a8d4;
+  --emotion-surprise: #fdba74;
+  --emotion-neutral: #94a3b8;
+
+  --wash-a: rgba(108, 86, 220, 0.22);
+  --wash-b: rgba(30, 110, 190, 0.20);
+  --grain-opacity: 0.035;
+
+  --shadow-rest:    0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-raised:  0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -26px rgba(0, 0, 0, 0.9);
+  --shadow-float:   0 2px 6px rgba(0, 0, 0, 0.55), 0 30px 64px -30px rgba(0, 0, 0, 0.95);
+  --shadow-overlay: 0 36px 88px -26px rgba(0, 0, 0, 0.75);
+
+  color-scheme: dark;
+}
+
+/* Dark nights get a deeper, cooler wash than dark afternoons. */
+:root[data-theme="dark"][data-daypart="night"],
+:root[data-daypart="night"] {
+  --wash-a: rgba(80, 76, 190, 0.2);
+  --wash-b: rgba(24, 76, 140, 0.18);
+}

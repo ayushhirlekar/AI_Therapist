@@ -1,196 +1,231 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Home, Clock, BarChart2, MessageCircle, Send, X } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Send, AlertTriangle, Check } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import './ChatInterface.css';
+import AppShell from './AppShell';
+import ConfirmDialog from './ConfirmDialog';
+import { sendChatMessage, fetchHealth, getSessionId, endSession } from '../api';
+import './Conversation.css';
+
+/* Openers for the empty state. A blank box is the hardest thing to face when
+   you are not feeling well, so the page offers somewhere to start. */
+const STARTERS = [
+  "I've had a rough day",
+  "I can't switch my brain off",
+  'Something good happened',
+  "I don't really know where to start",
+];
+
+function timeOf(date) {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
 
 function ChatInterface() {
   const navigate = useNavigate();
-  const [messages, setMessages] = useState([
-    {
-      type: 'bot',
-      text: "Hey there! How's it going today? What's on your mind?",
-      timestamp: new Date()
-    }
-  ]);
+  const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const messagesEndRef = useRef(null);
+  const [serverStatus, setServerStatus] = useState('checking');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const endRef = useRef(null);
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, isLoading]);
 
-  const handleSend = async () => {
-    if (!inputText.trim() || isLoading) return;
+  useEffect(() => {
+    let cancelled = false;
+    fetchHealth()
+      .then((h) => !cancelled && setServerStatus(h.status === 'degraded' ? 'degraded' : 'online'))
+      .catch(() => !cancelled && setServerStatus('offline'));
+    return () => { cancelled = true; };
+  }, []);
 
-    const userMessage = inputText.trim();
+  const send = useCallback(async (text) => {
+    const userMessage = (text ?? '').trim();
+    if (!userMessage || isLoading) return;
+
     setInputText('');
-
-    setMessages(prev => [...prev, {
-      type: 'user',
-      text: userMessage,
-      timestamp: new Date()
-    }]);
-
+    setMessages((prev) => [...prev, { role: 'user', text: userMessage, at: new Date() }]);
     setIsLoading(true);
 
     try {
-      const response = await fetch('http://localhost:8000/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          session_id: localStorage.getItem('session_id') || null
-        })
-      });
-
-      const data = await response.json();
-      
-      if (data.session_id) {
-        localStorage.setItem('session_id', data.session_id);
-      }
-
-      setMessages(prev => [...prev, {
-        type: 'bot',
-        text: data.reply,
-        timestamp: new Date()
-      }]);
-
+      const data = await sendChatMessage(userMessage);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', text: data.reply, crisis: data.crisis, at: new Date() },
+      ]);
+      if (serverStatus !== 'online') setServerStatus('online');
     } catch (error) {
-      console.error('Error:', error);
-      setMessages(prev => [...prev, {
-        type: 'bot',
-        text: "Sorry, I'm having trouble connecting. Please try again.",
-        timestamp: new Date()
-      }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          text: error.hint ? `${error.message}\n\n${error.hint}` : error.message,
+          isError: true,
+          at: new Date(),
+        },
+      ]);
+      if (error.status === 0) setServerStatus('offline');
+      else if (error.status === 503) setServerStatus('degraded');
     } finally {
       setIsLoading(false);
+      inputRef.current?.focus();
     }
+  }, [isLoading, serverStatus]);
+
+  const finish = async () => {
+    const id = getSessionId();
+    setSaving(true);
+    try {
+      if (id) await endSession(id);
+    } catch {
+      /* the transcript is already saved server-side */
+    }
+    setConfirmOpen(false);
+    navigate('/history');
   };
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
+  const status = {
+    checking: { label: 'Connecting', cls: 'is-checking' },
+    online: { label: 'NEO is listening', cls: 'is-online' },
+    degraded: { label: 'AI model not configured', cls: 'is-warn' },
+    offline: { label: 'Server offline', cls: 'is-bad' },
+  }[serverStatus];
+
+  const hasConversation = messages.length > 0;
 
   return (
-    <div className="chat-wrapper">
-      {/* Sidebar */}
-      <div className="sidebar">
-        <div className="sidebar-logo">
-          <div className="logo-circle">NEO</div>
-        </div>
-
-        <div className="sidebar-icons">
-          <button className="icon-btn" onClick={() => navigate('/')} title="Home">
-            <Home size={22} />
+    <AppShell
+      bleed
+      title="Chat"
+      actions={
+        <>
+          <span className={`conv-status ${status.cls}`}>
+            <span className="conv-dot" aria-hidden="true" />
+            {status.label}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setConfirmOpen(true)}
+            disabled={!hasConversation}
+          >
+            Finish &amp; save
           </button>
-          <button className="icon-btn" onClick={() => navigate('/history')} title="History">
-            <Clock size={22} />
-          </button>
-          <button className="icon-btn" onClick={() => navigate('/insights')} title="Insights">
-            <BarChart2 size={22} />
-          </button>
-          <button className="icon-btn active" title="Chat">
-            <MessageCircle size={22} />
-          </button>
-        </div>
-      </div>
-
-      {/* Main Chat Area */}
-      <div className="chat-main">
-        
-        {/* Status Bar */}
-        <div className="status-bar">
-          <div className="status-item">
-            <span className="status-dot green"></span>
-            <span>System Online</span>
-          </div>
-          <div className="status-item">
-            <span className="status-dot orange"></span>
-            <span>AI Learning</span>
-          </div>
-        </div>
-
-        {/* Messages Container */}
-        <div className="messages-container">
-          <div className="messages-area">
-            {messages.map((msg, index) => (
-              <div key={index} className={`message ${msg.type}`}>
-                <div className="message-avatar">
-                  {msg.type === 'bot' ? (
-                    <div className="avatar-bot">AI</div>
-                  ) : (
-                    <div className="avatar-user">U</div>
-                  )}
+        </>
+      }
+    >
+      <div className="conv">
+        <div className="conv-scroll scroll-area">
+          <div className="conv-thread">
+            {!hasConversation && !isLoading && (
+              <div className="conv-opening">
+                <h2>How are things today?</h2>
+                <p>
+                  Whatever is on your mind is a fine place to begin. Nothing here is
+                  shared with anyone, and NEO is a companion rather than a clinician.
+                </p>
+                <div className="conv-starters">
+                  {STARTERS.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      className="conv-starter"
+                      onClick={() => send(s)}
+                    >
+                      {s}
+                    </button>
+                  ))}
                 </div>
-                <div className="message-content">
-                  <div className="message-sender">
-                    {msg.type === 'bot' ? 'NEO' : 'You'}
-                  </div>
-                  <div className="message-bubble">
+              </div>
+            )}
+
+            {messages.map((msg, i) => {
+              const prev = messages[i - 1];
+              const grouped = prev && prev.role === msg.role && !prev.crisis && !msg.crisis;
+              return (
+                <div
+                  key={i}
+                  className={`bubble-row is-${msg.role}${grouped ? ' is-grouped' : ''}`}
+                >
+                  <div
+                    className={`bubble${msg.isError ? ' is-error' : ''}${msg.crisis ? ' is-crisis' : ''}`}
+                  >
+                    {msg.crisis && (
+                      <p className="bubble-flag">
+                        <AlertTriangle size={14} aria-hidden="true" />
+                        Support resources
+                      </p>
+                    )}
                     {msg.text}
                   </div>
+                  <time className="bubble-time" dateTime={msg.at.toISOString()}>
+                    {timeOf(msg.at)}
+                  </time>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {isLoading && (
-              <div className="message bot">
-                <div className="message-avatar">
-                  <div className="avatar-bot">AI</div>
-                </div>
-                <div className="message-content">
-                  <div className="message-sender">NEO</div>
-                  <div className="message-bubble">
-                    <div className="typing-indicator">
-                      <span></span><span></span><span></span>
-                    </div>
-                  </div>
+              <div className="bubble-row is-assistant">
+                <div className="bubble is-typing" aria-label="NEO is typing">
+                  <span /><span /><span />
                 </div>
               </div>
             )}
-            
-            <div ref={messagesEndRef} />
+
+            <div ref={endRef} />
           </div>
         </div>
 
-        {/* Input Area */}
-        <div className="input-section">
-          <div className="input-wrapper">
-            {inputText && (
-              <button 
-                className="input-icon-btn" 
-                onClick={() => setInputText('')}
-                title="Clear"
-              >
-                <X size={18} />
-              </button>
-            )}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(inputText);
+          }}
+        >
+          <div className="composer-inner">
+            <label className="visually-hidden" htmlFor="chat-input">Message NEO</label>
             <input
+              id="chat-input"
+              ref={inputRef}
+              className="composer-field"
               type="text"
-              placeholder="Type your message..."
+              placeholder="Say what's on your mind…"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              onKeyPress={handleKeyPress}
               disabled={isLoading}
-              className="message-input"
+              autoComplete="off"
             />
-            <button 
-              className="send-btn" 
-              onClick={handleSend}
+            <button
+              type="submit"
+              className="btn btn-primary btn-icon composer-send"
               disabled={!inputText.trim() || isLoading}
-              title="Send"
+              aria-label="Send message"
             >
-              <Send size={18} />
+              <Send size={17} aria-hidden="true" />
             </button>
           </div>
-        </div>
-
+          <p className="composer-note">
+            NEO can get things wrong and isn't a substitute for professional care.
+          </p>
+        </form>
       </div>
-    </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Finish this conversation?"
+        body="It'll be saved to your history and analysed so it shows up in Insights. You can start a new one any time."
+        confirmLabel={saving ? 'Saving…' : 'Finish & save'}
+        confirmIcon={<Check size={16} aria-hidden="true" />}
+        onConfirm={finish}
+        onCancel={() => setConfirmOpen(false)}
+      />
+    </AppShell>
   );
 }
 

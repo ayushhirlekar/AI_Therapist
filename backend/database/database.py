@@ -1,52 +1,78 @@
-import sqlite3
+"""SQLite connection, schema and migrations.
+
+Every connection enables foreign-key enforcement (off by default in SQLite)
+and WAL journalling, so concurrent readers don't collide with the writer.
+"""
+
 import os
-from datetime import datetime
-import uuid
+import sys
+import sqlite3
+from contextlib import contextmanager
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import console_utf8  # noqa: E402,F401  (configures stdout encoding on import)
 
 DATABASE_PATH = os.path.join(os.path.dirname(__file__), '..', 'data', 'mental_health.db')
+SCHEMA_PATH = os.path.join(os.path.dirname(__file__), 'schema.sql')
+
 
 def get_db_connection():
-    conn = sqlite3.connect(DATABASE_PATH)
+    os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
+    conn = sqlite3.connect(DATABASE_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
+    # SQLite ships with FK enforcement OFF; without this, orphaned turns
+    # are silently accepted.
+    conn.execute('PRAGMA foreign_keys = ON')
+    # WAL lets readers run while a write is in flight.
+    conn.execute('PRAGMA journal_mode = WAL')
     return conn
 
+
+@contextmanager
+def _db():
+    """Connection that always commits on success and always closes."""
+    conn = get_db_connection()
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def init_database():
+    """Create tables if absent and apply column migrations.
+
+    Safe to call on every startup. `CREATE TABLE IF NOT EXISTS` cannot add a
+    column to a table that already exists, so new columns are applied
+    separately below.
+    """
     os.makedirs(os.path.dirname(DATABASE_PATH), exist_ok=True)
-    conn = get_db_connection()
-    with open(os.path.join(os.path.dirname(__file__), 'schema.sql'), 'r') as f:
-        conn.executescript(f.read())
-    conn.close()
-    print('✅ Database initialized successfully', flush=True)
+    with _db() as conn:
+        with open(SCHEMA_PATH, 'r', encoding='utf-8') as f:
+            conn.executescript(f.read())
+        _migrate(conn)
+    print('✅ Database ready', flush=True)
 
-def create_session(user_id='anonymous'):
-    session_id = str(uuid.uuid4())
-    conn = get_db_connection()
-    conn.execute('INSERT INTO sessions (id, user_id) VALUES (?, ?)', (session_id, user_id))
-    conn.commit()
-    conn.close()
-    return session_id
 
-def save_turn(session_id, role, content):
-    conn = get_db_connection()
-    conn.execute('INSERT INTO turns (session_id, role, content) VALUES (?, ?, ?)', (session_id, role, content))
-    conn.commit()
-    conn.close()
+# Columns added after the first release, as (table, column, definition).
+_MIGRATIONS = [
+    ('sessions', 'emotion_summary', 'TEXT NULL'),
+]
 
-def get_session_turns(session_id):
-    conn = get_db_connection()
-    cursor = conn.execute('SELECT role, content, timestamp FROM turns WHERE session_id = ? ORDER BY timestamp ASC', (session_id,))
-    turns = cursor.fetchall()
-    conn.close()
-    return turns
 
-if __name__ == '__main__':
-    print(' Testing database functionality...', flush=True)
-    init_database()
-    s = create_session('test_user')
-    save_turn(s, 'user', 'Hello, I need someone to talk to')
-    save_turn(s, 'assistant', 'Hi there! I am here to listen and support you. What would you like to talk about?')
-    turns = get_session_turns(s)
-    print(' Test conversation:', flush=True)
-    for t in turns:
-        print(f'  {t["timestamp"]} - {t["role"]}: {t["content"]}', flush=True)
-    print('✅ Database test completed successfully!', flush=True)
+def _migrate(conn):
+    for table, column, definition in _MIGRATIONS:
+        existing = {
+            row['name']
+            for row in conn.execute(f'PRAGMA table_info({table})').fetchall()
+        }
+        if column not in existing:
+            conn.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
+            print(f'   ↳ migrated: added {table}.{column}', flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Queries live in store.py (SqliteStore), which is also where the Supabase
+# backend lives. This module is only the connection, the schema and
+# migrations, so both the app and the migration script share one definition.
+# ---------------------------------------------------------------------------

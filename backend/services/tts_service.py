@@ -1,134 +1,191 @@
+"""Text-to-speech via Microsoft Edge neural voices (`edge-tts`).
+
+Note on TLS: an earlier version of this file disabled SSL certificate
+verification *globally* to work around an Edge TTS handshake failure. That
+also disabled verification for the Groq API calls carrying our API key. The
+correct fix is a current trust store, which `certifi` provides — see
+`_ssl_context()` below.
 """
-TTS Service - Edge TTS with Natural Voice Quality
-Uses best neural voices with optimal settings for natural speech
-"""
-import os
-import uuid
-import ssl
+
 import asyncio
+import os
+import ssl
 import time
+import uuid
 
-# NUCLEAR OPTION: Monkey patch ssl module BEFORE anything else imports it
-_original_create_default_context = ssl.create_default_context
+import certifi
+import edge_tts
 
-def _create_unverified_context(*args, **kwargs):
-    """Create SSL context with verification disabled"""
-    context = _original_create_default_context(*args, **kwargs)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    return context
+AUDIO_DIR = os.path.join('static', 'audio')
+MAX_AUDIO_AGE_SECONDS = 1800  # 30 minutes
 
-# Replace globally
-ssl.create_default_context = _create_unverified_context
-ssl._create_default_https_context = _create_unverified_context
 
-print("🔓 SSL verification disabled globally (fixes Edge TTS cert issue)")
+def _ssl_context():
+    """TLS context using certifi's CA bundle, with verification intact."""
+    return ssl.create_default_context(cafile=certifi.where())
 
 
 class TTSService:
-    def __init__(self):
-        # PREMIUM VOICES - Most natural sounding neural voices
-        self.voices = {
-            # English (US) - Most natural
-            "aria": "en-US-AriaNeural",           # Young adult female, conversational
-            "jenny": "en-US-JennyNeural",         # Professional, warm female
-            "michelle": "en-US-MichelleNeural",   # Natural, friendly female
-            "ana": "en-US-AnaNeural",             # Young, energetic female
-            "emma": "en-US-EmmaNeural",           # Calm, soothing female
-            "ashley": "en-US-AshleyNeural",       # Friendly, approachable female
-            
-            # Male voices
-            "ryan": "en-US-RyanNeural",           # Natural male voice
-            "eric": "en-US-EricNeural",           # Friendly male
-            "guy": "en-US-GuyNeural",             # Conversational male
-            
-            # Multilingual (best for therapy/counseling)
-            "ryan_multi": "en-US-RyanMultilingualNeural",  # Very natural multilingual male
-            "andrew_multi": "en-US-AndrewMultilingualNeural",  # Expressive multilingual male
-        }
-        
-        # Use Michelle for mental health - most empathetic and natural
-        self.current_voice = self.voices["michelle"]
-        
-        # Try to import edge_tts AFTER ssl patch
-        try:
-            import edge_tts
-            self.edge_tts = edge_tts
-            print("✅ TTS Service initialized with Michelle (Premium Natural Voice)")
-        except ImportError:
-            print("❌ Edge TTS not installed. Install with: pip install edge-tts")
-            raise ImportError("Please install Edge TTS: pip install edge-tts")
+    # Neural voices, grouped by character.
+    # Every entry is checked against Edge's live catalogue by
+    # tests/test_voices.py. `ashley`, `ryan` and `ryan_multi` used to be here
+    # and no longer exist upstream, so choosing one broke synthesis outright.
+    #
+    # The Multilingual voices are Microsoft's newer generation and sound
+    # markedly less synthetic. They cost nothing extra: measured first-audio
+    # was ~0.6s for every voice here once the connection is warm.
+    VOICES = {
+        # Female
+        'ava': 'en-US-AvaMultilingualNeural',        # expressive, caring
+        'emma': 'en-US-EmmaMultilingualNeural',      # clear, conversational
+        'jenny': 'en-US-JennyNeural',                # friendly, considerate
+        'michelle': 'en-US-MichelleNeural',          # friendly, pleasant
+        'aria': 'en-US-AriaNeural',                  # positive, confident
+        'ana': 'en-US-AnaNeural',                    # young
+        # Male
+        'andrew': 'en-US-AndrewMultilingualNeural',  # warm, authentic
+        'brian': 'en-US-BrianMultilingualNeural',    # approachable, sincere
+        'christopher': 'en-US-ChristopherNeural',
+        'eric': 'en-US-EricNeural',
+        'guy': 'en-US-GuyNeural',
+        'roger': 'en-US-RogerNeural',
+        'steffan': 'en-US-SteffanNeural',
+    }
 
-    def _cleanup_old_audio(self, directory, max_age_seconds=1800):
-        """Clean up audio files older than max_age_seconds (30 minutes) to prevent disk bloat"""
+    # Ava: "expressive, caring, pleasant" in Microsoft's own tagging, and the
+    # closest of the set to someone actually listening rather than reading.
+    DEFAULT_VOICE = 'ava'
+
+    def __init__(self, default_voice=None):
+        requested = (default_voice or os.getenv('TTS_VOICE') or self.DEFAULT_VOICE).lower()
+        if requested not in self.VOICES:
+            print(
+                f'⚠️  Unknown TTS voice "{requested}", falling back to '
+                f'{self.DEFAULT_VOICE}',
+                flush=True,
+            )
+            requested = self.DEFAULT_VOICE
+
+        self.default_voice = requested
+        # certifi's bundle is what edge-tts will validate against.
+        os.environ.setdefault('SSL_CERT_FILE', certifi.where())
+        print(f'✅ TTS ready (voice: {requested})', flush=True)
+
+    # -- housekeeping -----------------------------------------------------
+
+    def _cleanup_old_audio(self, directory, max_age_seconds=MAX_AUDIO_AGE_SECONDS):
+        """Delete generated clips older than `max_age_seconds`."""
         try:
             if not os.path.exists(directory):
                 return
             now = time.time()
             for filename in os.listdir(directory):
-                if filename.startswith("response_") and filename.endswith(".mp3"):
-                    file_path = os.path.join(directory, filename)
-                    if os.path.isfile(file_path):
-                        if (now - os.path.getmtime(file_path)) > max_age_seconds:
-                            try:
-                                os.remove(file_path)
-                            except OSError:
-                                pass
-        except Exception as e:
-            print(f"⚠️ Audio cleanup warning: {e}")
+                # Also sweeps the .part and .failed sidecars, which earlier
+                # only ever accumulated.
+                if not (filename.startswith('response_')
+                        and filename.endswith(('.mp3', '.part', '.failed'))):
+                    continue
+                path = os.path.join(directory, filename)
+                if os.path.isfile(path) and (now - os.path.getmtime(path)) > max_age_seconds:
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+        except Exception as exc:
+            print(f'⚠️  Audio cleanup warning: {exc}', flush=True)
 
-    async def synthesize_async(self, text, voice):
-        """Generate speech with optimal settings for natural voice"""
-        directory = os.path.join("static", "audio")
-        os.makedirs(directory, exist_ok=True)
+    # -- synthesis --------------------------------------------------------
 
-        # Clean up stale audio files
-        self._cleanup_old_audio(directory)
+    async def _synthesize_async(self, text, voice, out_path=None):
+        os.makedirs(AUDIO_DIR, exist_ok=True)
+        self._cleanup_old_audio(AUDIO_DIR)
 
-        filename = f"response_{uuid.uuid4().hex[:8]}.mp3"
-        filepath = os.path.join(directory, filename)
-        
-        # Create communicate with optimal settings
-        communicate = self.edge_tts.Communicate(
+        if out_path:
+            filepath = out_path
+        else:
+            filename = f'response_{uuid.uuid4().hex[:12]}.mp3'
+            filepath = os.path.join(AUDIO_DIR, filename)
+
+        communicate = edge_tts.Communicate(
             text=text,
             voice=voice,
-            rate="+0%",      # Normal speed (try -10% to +10% for variation)
-            volume="+0%",    # Normal volume
-            pitch="+0Hz"     # Normal pitch
+            rate='-2%',     # a touch slower reads as calmer
+            volume='+0%',
+            pitch='+0Hz',
         )
-        
-        await communicate.save(filepath)
-        
+
+        # Synthesise to a sidecar and rename into place. A client may be
+        # waiting on this exact filename, and a rename is atomic -- so it
+        # never sees a half-written mp3.
+        #
+        # Written chunk by chunk with an explicit flush rather than through
+        # `communicate.save()`, because the endpoint streams this file while
+        # it grows: buffered writes would leave the reader seeing nothing
+        # until synthesis finished, which is the delay we are removing.
+        partial = filepath + '.part'
+        with open(partial, 'wb') as handle:
+            async for chunk in communicate.stream():
+                if chunk['type'] == 'audio' and chunk.get('data'):
+                    handle.write(chunk['data'])
+                    handle.flush()
+        os.replace(partial, filepath)
         return filepath
 
-    def generate_speech(self, text, voice_name="michelle"):
+    @staticmethod
+    def reserve_path():
+        """A filename to synthesise into later, so a caller can return the
+        URL before the audio exists."""
+        os.makedirs(AUDIO_DIR, exist_ok=True)
+        return os.path.join(AUDIO_DIR, f'response_{uuid.uuid4().hex[:12]}.mp3')
+
+    def generate_speech(self, text, voice_name=None, out_path=None):
+        """Synthesise `text`. Returns a filepath, or None on failure.
+
+        Pass `out_path` (from `reserve_path()`) to synthesise into a known
+        filename, which lets a caller hand the URL to the client first and
+        produce the audio afterwards.
+
+        There is no multi-voice retry loop: every voice goes to the same
+        endpoint, so a transport failure fails all of them while multiplying
+        the latency.
         """
-        Main method that Flask calls
-        
-        Args:
-            text: Text to convert to speech
-            voice_name: Voice to use (michelle, aria, jenny, emma, ashley, ryan, etc.)
-        """
-        try:
-            # Get voice, default to michelle if not found
-            voice = self.voices.get(voice_name, self.current_voice)
-            
-            filepath = asyncio.run(self.synthesize_async(text, voice))
-            print(f"✅ Edge TTS audio created: {filepath} (voice: {voice_name})")
-            return filepath
-            
-        except Exception as e:
-            print(f"❌ Error generating speech: {e}")
-            import traceback
-            traceback.print_exc()
+        if not text or not text.strip():
             return None
-    
+
+        name = (voice_name or self.default_voice).lower()
+        voice = self.VOICES.get(name, self.VOICES[self.default_voice])
+
+        try:
+            return asyncio.run(
+                self._synthesize_async(_prepare_text(text), voice, out_path))
+        except Exception as exc:
+            print(f'❌ TTS failed ({name}): {exc}', flush=True)
+            if out_path:
+                # Unblock anyone waiting on this filename.
+                try:
+                    with open(out_path + '.failed', 'w') as marker:
+                        marker.write(str(exc))
+                except OSError:
+                    pass
+            return None
+
     def set_voice(self, voice_name):
-        """Change the default voice"""
-        if voice_name in self.voices:
-            self.current_voice = self.voices[voice_name]
-            print(f"✅ Voice changed to: {voice_name}")
+        name = (voice_name or '').lower()
+        if name in self.VOICES:
+            self.default_voice = name
             return True
-        else:
-            print(f"❌ Voice '{voice_name}' not found")
-            return False
+        return False
+
+
+def _prepare_text(text):
+    """Tidy text so the synthesiser phrases it naturally.
+
+    Ellipses and doubled periods make Edge TTS clip oddly, and markdown
+    emphasis gets read aloud as literal asterisks.
+    """
+    cleaned = text.strip()
+    cleaned = cleaned.replace('...', '. ').replace('..', '. ')
+    cleaned = cleaned.replace('**', '').replace('*', '')
+    cleaned = cleaned.replace('•', '')
+    # Collapse whitespace the replacements may have introduced.
+    return ' '.join(cleaned.split())

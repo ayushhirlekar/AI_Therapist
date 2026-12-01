@@ -1,249 +1,313 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Home, Clock, BarChart2, MessageCircle, Search, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Search, X, Trash2, RefreshCw, Inbox } from 'lucide-react';
+import AppShell from './AppShell';
+import ConfirmDialog from './ConfirmDialog';
+import {
+  fetchSessions,
+  fetchSession,
+  deleteSession as deleteSessionApi,
+} from '../api';
 import './History.css';
 
+const FILTERS = ['All', 'Positive', 'Negative', 'Neutral'];
+const POSITIVE = ['joy', 'surprise'];
+const NEGATIVE = ['sadness', 'anger', 'fear', 'anxiety'];
+
+/** All three buckets compete, neutral included. */
+function sentimentOf(session) {
+  const emotions = session.emotions || [];
+  if (emotions.length === 0) return 'Neutral';
+
+  const score = (labels) =>
+    emotions.filter((e) => labels.includes(e.label)).reduce((s, e) => s + (e.score || 0), 0);
+
+  const buckets = [
+    ['Positive', score(POSITIVE)],
+    ['Negative', score(NEGATIVE)],
+    ['Neutral', score(['neutral'])],
+  ];
+  const [label, weight] = buckets.reduce((best, cur) => (cur[1] > best[1] ? cur : best));
+  return weight > 0 ? label : 'Neutral';
+}
+
+const SENTIMENT_PILL = {
+  Positive: 'pill-good',
+  Negative: 'pill-bad',
+  Neutral: 'pill-neutral',
+};
+
+/** SQLite returns naive UTC strings; mark them so they aren't read as local. */
+function toDate(value) {
+  if (!value) return null;
+  const d = new Date(value.includes?.('Z') ? value : `${value}Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatDate(value) {
+  const d = toDate(value);
+  if (!d) return 'Unknown date';
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  if (sameDay) return `Today, ${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 function History() {
-  const navigate = useNavigate();
   const [sessions, setSessions] = useState([]);
-  const [filteredSessions, setFilteredSessions] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedFilter, setSelectedFilter] = useState('All');
-  const [selectedSession, setSelectedSession] = useState(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const detailPanelRef = useRef(null);
-  const messagesEndRef = useRef(null);
+  const [filter, setFilter] = useState('All');
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [pendingDelete, setPendingDelete] = useState(null);
 
-  // Sentiment analysis function
-  const analyzeSentiment = useCallback((session) => {
-    if (!session.messages || session.messages.length === 0) return 'Neutral';
+  const detailRef = useRef(null);
+  const restoreRef = useRef(null);
 
-    const userMessages = session.messages
-      .filter(m => m.type === 'user')
-      .map(m => m.text.toLowerCase())
-      .join(' ');
-
-    const positiveWords = ['happy', 'great', 'good', 'excellent', 'wonderful', 'amazing', 'love', 'better', 'awesome', 'perfect'];
-    const negativeWords = ['sad', 'bad', 'terrible', 'awful', 'hate', 'depressed', 'angry', 'frustrated', 'worried', 'stressed'];
-
-    const positiveCount = positiveWords.filter(word => userMessages.includes(word)).length;
-    const negativeCount = negativeWords.filter(word => userMessages.includes(word)).length;
-
-    if (positiveCount > negativeCount) return 'Positive';
-    if (negativeCount > positiveCount) return 'Negative';
-    return 'Neutral';
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      setSessions(await fetchSessions());
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  // Filter sessions function
-  const filterSessions = useCallback(() => {
-    let filtered = sessions;
+  useEffect(() => { load(); }, [load]);
 
-    // Search filter
-    if (searchTerm.trim()) {
-      filtered = filtered.filter(session =>
-        session.messages?.some(msg =>
-          msg.text.toLowerCase().includes(searchTerm.toLowerCase())
-        )
-      );
-    }
-
-    // Sentiment filter
-    if (selectedFilter !== 'All') {
-      filtered = filtered.filter(session => {
-        const sentiment = analyzeSentiment(session);
-        return sentiment === selectedFilter;
-      });
-    }
-
-    setFilteredSessions(filtered);
-  }, [sessions, searchTerm, selectedFilter, analyzeSentiment]);
-
-  // Load sessions from localStorage on mount
+  // Escape closes the detail sheet, and focus returns to the row that opened it.
   useEffect(() => {
-    const savedSessions = JSON.parse(localStorage.getItem('therapy_sessions') || '[]');
-    // Sort sessions by date (newest first)
-    const sortedSessions = savedSessions.sort((a, b) => {
-      const dateA = new Date(a.endTime || 0);
-      const dateB = new Date(b.endTime || 0);
-      return dateB - dateA;
+    if (!selected) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSelected(null);
+    };
+    document.addEventListener('keydown', onKey);
+    detailRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (restoreRef.current instanceof HTMLElement) restoreRef.current.focus();
+    };
+  }, [selected]);
+
+  const filtered = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return sessions.filter((s) => {
+      if (filter !== 'All' && sentimentOf(s) !== filter) return false;
+      if (!term) return true;
+      return [s.summary || '', ...(s.emotions || []).map((e) => e.label)]
+        .join(' ')
+        .toLowerCase()
+        .includes(term);
     });
-    setSessions(sortedSessions);
-  }, []);
+  }, [sessions, searchTerm, filter]);
 
-  // Scroll to bottom when detail view opens or messages change
-  useEffect(() => {
-    if (isDetailOpen && messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [isDetailOpen, selectedSession]);
-
-  // Filter sessions based on search and filter
-  useEffect(() => {
-    filterSessions();
-  }, [filterSessions]);
-
-  const openDetail = (session) => {
-    setSelectedSession(session);
-    setIsDetailOpen(true);
-  };
-
-  const closeDetail = () => {
-    setIsDetailOpen(false);
-    setSelectedSession(null);
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return new Date().getFullYear();
+  const open = async (session, event) => {
+    restoreRef.current = event?.currentTarget || null;
+    setSelected({ ...session, messages: null, loading: true });
     try {
-      const date = new Date(dateString);
-      return date.getFullYear();
-    } catch {
-      return new Date().getFullYear();
+      setSelected({ ...(await fetchSession(session.id)), loading: false });
+    } catch (err) {
+      setSelected({ ...session, messages: [], loading: false, error: err.message });
     }
   };
 
-  const formatSessionTime = (dateString) => {
-    if (!dateString) return 'Just now';
+  const confirmDelete = async () => {
+    const session = pendingDelete;
+    setPendingDelete(null);
+    if (!session) return;
     try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    } catch {
-      return 'Recently';
+      await deleteSessionApi(session.id);
+      setSessions((prev) => prev.filter((s) => s.id !== session.id));
+      if (selected?.id === session.id) setSelected(null);
+    } catch (err) {
+      setError(`Could not delete: ${err.message}`);
     }
   };
 
   return (
-    <div className="history-container">
-      {/* Sidebar */}
-      <div className="sidebar">
-        <div className="sidebar-logo" onClick={() => navigate('/')}>
-          <div className="logo-circle">NEO</div>
-        </div>
-
-        <div className="sidebar-icons">
-          <button className="icon-btn" onClick={() => navigate('/')} title="Home">
-            <Home size={22} />
-          </button>
-          <button className="icon-btn active" onClick={() => navigate('/history')} title="History">
-            <Clock size={22} />
-          </button>
-          <button className="icon-btn" onClick={() => navigate('/insights')} title="Insights">
-            <BarChart2 size={22} />
-          </button>
-          <button className="icon-btn" onClick={() => navigate('/feedback')} title="Feedback">
-            <MessageCircle size={22} />
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="history-main">
-        <div className="history-content">
-          <div className="history-header">
-            <h1>History</h1>
-          </div>
-
-          {/* Search Bar */}
-          <div className="search-bar-wrapper">
-            <Search size={18} className="search-icon" />
+    <AppShell
+      title="History"
+      subtitle={
+        loading ? 'Loading your conversations' : `${sessions.length} saved conversation${sessions.length === 1 ? '' : 's'}`
+      }
+      actions={
+        <button type="button" className="btn btn-secondary" onClick={load}>
+          <RefreshCw size={15} aria-hidden="true" />
+          Refresh
+        </button>
+      }
+    >
+      <div className="history">
+        <div className="history-controls">
+          <div className="history-search">
+            <Search size={17} aria-hidden="true" />
+            <label className="visually-hidden" htmlFor="history-search">Search conversations</label>
             <input
-              type="text"
-              placeholder="Search conversations..."
-              className="search-bar"
+              id="history-search"
+              type="search"
+              placeholder="Search summaries and emotions…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-
-          {/* Filter Buttons */}
-          <div className="filter-buttons">
-            {['All', 'Positive', 'Negative', 'Neutral'].map(filter => (
+          <div className="history-filters" role="group" aria-label="Filter by sentiment">
+            {FILTERS.map((f) => (
               <button
-                key={filter}
-                className={`filter-btn ${selectedFilter === filter ? 'active' : ''}`}
-                onClick={() => setSelectedFilter(filter)}
+                key={f}
+                type="button"
+                className={`history-filter${filter === f ? ' is-active' : ''}`}
+                aria-pressed={filter === f}
+                onClick={() => setFilter(f)}
               >
-                {filter}
+                {f}
               </button>
             ))}
           </div>
-
-          {/* Sessions List */}
-          <div className="sessions-container">
-            {filteredSessions.length > 0 ? (
-              filteredSessions.map((session, index) => (
-                <div
-                  key={index}
-                  className="session-card"
-                  onClick={() => openDetail(session)}
-                >
-                  <div className="session-content">
-                    <span className="session-title">Session {sessions.length - sessions.indexOf(session)}</span>
-                    <span className="session-date">{formatSessionTime(session.endTime)}</span>
-                  </div>
-                  <span className="session-year">{formatDate(session.endTime)}</span>
-                </div>
-              ))
-            ) : (
-              <div className="no-sessions">
-                <p>No conversations found. Start a new voice session to begin!</p>
-              </div>
-            )}
-          </div>
         </div>
+
+        {loading && (
+          <div className="history-list" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="session-row is-skeleton">
+                <div className="skeleton" style={{ height: 15, width: '32%' }} />
+                <div className="skeleton" style={{ height: 12, width: '68%' }} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="empty-state">
+            <span className="empty-icon" style={{ background: 'var(--bad-soft)', color: 'var(--bad)' }}>
+              <X size={22} aria-hidden="true" />
+            </span>
+            <h3>Couldn&apos;t load your history</h3>
+            <p>{error}</p>
+            <button type="button" className="btn btn-secondary" onClick={load}>Try again</button>
+          </div>
+        )}
+
+        {!loading && !error && filtered.length === 0 && (
+          <div className="empty-state">
+            <span className="empty-icon"><Inbox size={22} aria-hidden="true" /></span>
+            <h3>{sessions.length === 0 ? 'No conversations yet' : 'Nothing matches'}</h3>
+            <p>
+              {sessions.length === 0
+                ? 'Finish a voice or text session and it will be saved here, with a short summary.'
+                : 'Try a different search or filter.'}
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && filtered.length > 0 && (
+          <ul className="history-list">
+            {filtered.map((session) => {
+              const sentiment = sentimentOf(session);
+              return (
+                <li key={session.id}>
+                  <div className="session-row">
+                    <button
+                      type="button"
+                      className="session-main"
+                      onClick={(e) => open(session, e)}
+                    >
+                      <span className="session-head">
+                        <span className="session-date">
+                          {formatDate(session.ended_at || session.last_message_at)}
+                        </span>
+                        <span className={`pill ${SENTIMENT_PILL[sentiment]}`}>{sentiment}</span>
+                      </span>
+                      <span className="session-summary">
+                        {session.summary || 'No summary for this conversation.'}
+                      </span>
+                      <span className="session-meta">{session.message_count} messages</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon session-delete"
+                      onClick={() => setPendingDelete(session)}
+                      aria-label={`Delete conversation from ${formatDate(session.ended_at || session.last_message_at)}`}
+                    >
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      {/* Detail Panel Modal */}
-      {isDetailOpen && selectedSession && (
-        <div className="modal-overlay" onClick={closeDetail}>
-          <div className="detail-panel" onClick={(e) => e.stopPropagation()} ref={detailPanelRef}>
-            <div className="detail-header">
-              <h2>Conversation Details</h2>
-              <button className="close-btn" onClick={closeDetail}>
-                <X size={24} />
+      {selected && (
+        <div className="sheet-backdrop" onMouseDown={() => setSelected(null)}>
+          <div
+            className="sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Conversation details"
+            tabIndex={-1}
+            ref={detailRef}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <header className="sheet-head">
+              <div>
+                <h2>Conversation</h2>
+                <p className="sheet-sub">
+                  {formatDate(selected.ended_at || selected.last_message_at)}
+                  {' · '}
+                  {selected.message_count || 0} messages
+                  {' · '}
+                  {sentimentOf(selected)}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={() => setSelected(null)}
+                aria-label="Close"
+              >
+                <X size={20} aria-hidden="true" />
               </button>
-            </div>
+            </header>
 
-            <div className="chat-messages-detail">
-              {selectedSession.messages && selectedSession.messages.length > 0 ? (
-                selectedSession.messages.map((msg, idx) => (
-                  <div key={idx} className={`message-detail ${msg.type}`}>
-                    <div className="message-avatar-detail">
-                      <div className={msg.type === 'bot' ? 'avatar-bot-detail' : 'avatar-user-detail'}>
-                        {msg.type === 'bot' ? 'AI' : 'U'}
-                      </div>
-                    </div>
-                    <div className="message-bubble-detail">
-                      {msg.text}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="no-messages">
-                  <p>No messages in this conversation.</p>
-                </div>
+            {selected.summary && <p className="sheet-summary">{selected.summary}</p>}
+
+            <div className="sheet-body scroll-area">
+              {selected.loading && (
+                <>
+                  <div className="skeleton" style={{ height: 38, width: '62%' }} />
+                  <div className="skeleton" style={{ height: 38, width: '48%', marginLeft: 'auto' }} />
+                  <div className="skeleton" style={{ height: 38, width: '70%' }} />
+                </>
               )}
-              <div ref={messagesEndRef} />
-            </div>
-
-            <div className="detail-stats">
-              <div className="stat-item">
-                <span className="stat-label">Messages</span>
-                <span className="stat-value">{selectedSession.messages?.length || 0}</span>
-              </div>
-              <div className="stat-item">
-                <span className="stat-label">Date</span>
-                <span className="stat-value">{formatSessionTime(selectedSession.endTime)}</span>
-              </div>
-              <div className="stat-item">
-                <span className="stat-label">Sentiment</span>
-                <span className="stat-value">{analyzeSentiment(selectedSession)}</span>
-              </div>
+              {selected.error && <p className="sheet-empty">{selected.error}</p>}
+              {!selected.loading && !selected.error &&
+                (selected.messages || []).map((msg, i) => (
+                  <div key={i} className={`bubble-row is-${msg.role === 'assistant' ? 'assistant' : 'user'}`}>
+                    <div className="bubble">{msg.content}</div>
+                  </div>
+                ))}
+              {!selected.loading && !selected.error && (selected.messages || []).length === 0 && (
+                <p className="sheet-empty">No messages in this conversation.</p>
+              )}
             </div>
           </div>
         </div>
       )}
-    </div>
+
+      <ConfirmDialog
+        open={!!pendingDelete}
+        destructive
+        title="Delete this conversation?"
+        body="The transcript and its analysis will be removed permanently. This can't be undone."
+        confirmLabel="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </AppShell>
   );
 }
 

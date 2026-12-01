@@ -1,0 +1,58 @@
+.crash {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: var(--space-5);
+  background: var(--surface);
+}
+
+.crash-card {
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  background: var(--panel);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-raised);
+  padding: var(--space-6);
+}
+
+.crash-card h1 {
+  font-size: var(--text-title);
+  font-weight: var(--weight-regular);
+  letter-spacing: -0.01em;
+}
+
+.crash-card p {
+  color: var(--text-soft);
+  font-size: var(--text-small);
+}
+
+.crash-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.crash-detail {
+  margin-top: var(--space-2);
+  font-size: var(--text-small);
+  color: var(--text-muted);
+}
+
+.crash-detail summary {
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+
+.crash-detail pre {
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface-sunk);
+  border-radius: var(--radius-control);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

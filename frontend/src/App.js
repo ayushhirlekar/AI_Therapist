@@ -6,22 +6,37 @@ import VoiceChat from './components/VoiceChat';
 import History from './components/History';
 import Insights from './components/Insights';
 import Feedback from './components/Feedback';
-import './App.css';
+import ErrorBoundary from './components/ErrorBoundary';
+import { AuthProvider } from './auth/AuthProvider';
+import RequireAuth from './auth/RequireAuth';
+import AuthPage from './auth/AuthPage';
+import ResetPassword from './auth/ResetPassword';
+
+/** Every page that touches a person's conversations sits behind the guard. */
+const guarded = (element) => <RequireAuth>{element}</RequireAuth>;
 
 function App() {
   return (
-    <Router>
-      <div className="App">
-        <Routes>
-          <Route path="/" element={<Welcome />} />
-          <Route path="/chat" element={<ChatInterface />} />
-          <Route path="/voice" element={<VoiceChat />} />
-          <Route path="/history" element={<History />} />
-          <Route path="/insights" element={<Insights />} />
-          <Route path="/feedback" element={<Feedback />} />
-        </Routes>
-      </div>
-    </Router>
+    <ErrorBoundary>
+      <Router>
+        <AuthProvider>
+          <div className="App">
+            <Routes>
+              <Route path="/login" element={<AuthPage mode="signin" />} />
+              <Route path="/signup" element={<AuthPage mode="signup" />} />
+              <Route path="/reset-password" element={<ResetPassword />} />
+
+              <Route path="/" element={guarded(<Welcome />)} />
+              <Route path="/chat" element={guarded(<ChatInterface />)} />
+              <Route path="/voice" element={guarded(<VoiceChat />)} />
+              <Route path="/history" element={guarded(<History />)} />
+              <Route path="/insights" element={guarded(<Insights />)} />
+              <Route path="/feedback" element={guarded(<Feedback />)} />
+            </Routes>
+          </div>
+        </AuthProvider>
+      </Router>
+    </ErrorBoundary>
   );
 }
 
